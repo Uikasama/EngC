@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Self-Checkout C (High Contrast + Low Information Density)</title>
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+  />
+  <!-- React & ReactDOM from CDN -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <!-- Babel for in-browser JSX transform -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background-color: #0f172a;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      /* 适配 iPhone 刘海 / 底部 Home 条；在 Android / 普通浏览器里 env() = 0 */
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    /* -------------------------
+       数据（8 个商品）
+    ------------------------- */
+    const ITEMS = [
+      {
+        id: 1,
+        name: "Organic Whole Milk (1L)",
+        price: 18.5,
+        status: "normal",
+        icon: "🥛",
+        origin: "Inner Mongolia Pasture",
+        shelf: "Refrigerated Area A3",
+        expireHint: "Shelf life: 15 days",
+        extraTag: "Organic Certified",
+        confusingTag: "Special Offer"
+      },
+      {
+        id: 2,
+        name: "Whole Wheat Sliced Bread",
+        price: 6.8,
+        status: "expiring",
+        icon: "🍞",
+        origin: "In-store Bakery",
+        shelf: "Bread Cabinet B2",
+        expireHint: "Expires tomorrow",
+        extraTag: null,
+        confusingTag: null
+      },
+      {
+        id: 3,
+        name: "Low-fat Strawberry Yogurt (4×100g)",
+        price: 12.9,
+        status: "expiring",
+        icon: "🍓",
+        origin: "Baoding Factory, Hebei",
+        shelf: "Refrigerated Area A1",
+        expireHint: "2 days remaining",
+        extraTag: "Family Pack",
+        confusingTag: null
+      },
+      {
+        id: 4,
+        name: "Original Soda Crackers",
+        price: 8.5,
+        status: "normal",
+        icon: "🍪",
+        origin: "Guangdong Snack Section",
+        shelf: "Shelf C5",
+        expireHint: "Shelf life: 90 days",
+        extraTag: "New Arrival",
+        confusingTag: "Recommended"
+      },
+      {
+        id: 5,
+        name: "Imported Dark Chocolate 72%",
+        price: 28.0,
+        status: "expiring",
+        icon: "🍫",
+        origin: "Belgium Import Area",
+        shelf: "Shelf D1",
+        expireHint: "Best-before approaching",
+        extraTag: null,
+        confusingTag: null
+      },
+      {
+        id: 6,
+        name: "Fresh Fuji Apples (500g)",
+        price: 9.9,
+        status: "normal",
+        icon: "🍎",
+        origin: "Yantai Orchard, Shandong",
+        shelf: "Fruits Area F1",
+        expireHint: "Shelf life: 5 days",
+        extraTag: "Seasonal Fresh",
+        confusingTag: null
+      },
+      {
+        id: 7,
+        name: "Organic Shanghai Bok Choy (300g)",
+        price: 4.5,
+        status: "expiring",
+        icon: "🥬",
+        origin: "Yunnan Eco Farm",
+        shelf: "Vegetable Area V3",
+        expireHint: "Expires tonight",
+        extraTag: null,
+        confusingTag: null
+      },
+      {
+        id: 8,
+        name: "Free-range Eggs (12 pcs)",
+        price: 15.8,
+        status: "normal",
+        icon: "🥚",
+        origin: "Guangxi Free-range Farm",
+        shelf: "Fresh Food Area E2",
+        expireHint: "Shelf life: 20 days",
+        extraTag: "Farm Direct",
+        confusingTag: null
+      }
+    ];
+
+    /* -------------------------
+       主题（C: 高对比）
+    ------------------------- */
+    const THEME = {
+      highContrast: {
+        appBg: "#ffffff",
+        frameBorder: "#000000",
+        headerBg: "#111827",
+        headerText: "#ffffff",
+        headerBorder: "#000000",
+        taskBg: "#ffeb3b",
+        taskBorder: "#000000",
+        taskText: "#000000",
+        listCardBorder: "#000000",
+        listCardShadow: "4px 4px 0 #000000",
+        nameText: "#000000",
+        metaText: "#111827",
+        priceText: "#000000",
+        expTagBg: "#ff0000",
+        expTagBorder: "2px solid #000000",
+        expTagText: "#ffffff",
+        normalTagBg: "#ffffff",
+        normalTagBorder: "1px solid #000000",
+        normalTagText: "#111827",
+        deleteBg: "#dc2626",
+        deleteText: "#ffffff",
+        deleteBorder: "2px solid #000000",
+        confirmBg: "#16a34a",
+        confirmBorder: "2px solid #000000"
+      }
+    };
+
+    /* -------------------------
+       主组件 App （C 条件）
+    ------------------------- */
+    function App() {
+      const [items, setItems] = React.useState(ITEMS);
+      const [errorDeleteCount, setErrorDeleteCount] = React.useState(0);
+      const [hasStarted, setHasStarted] = React.useState(false);
+      const [resultData, setResultData] = React.useState(null);
+      const startTimeRef = React.useRef(null);
+
+      const theme = THEME.highContrast;
+
+      const handleDelete = (id) => {
+        setItems((prev) => {
+          const target = prev.find((i) => i.id === id);
+          if (target && target.status === "normal") {
+            setErrorDeleteCount((c) => c + 1);
+          }
+          return prev.filter((i) => i.id !== id);
+        });
+      };
+
+      const handleStart = () => {
+        setHasStarted(true);
+        startTimeRef.current = Date.now();
+      };
+
+      const handleConfirm = () => {
+        const endTime = Date.now();
+        const startTime = startTimeRef.current ?? endTime;
+        const duration = ((endTime - startTime) / 1000).toFixed(2);
+        const remainingExp = items.filter((i) => i.status === "expiring").length;
+
+        setResultData({
+          duration,
+          errorDeleteCount,
+          remainingExp
+        });
+      };
+
+      const totalPrice = items
+        .reduce((sum, i) => sum + i.price, 0)
+        .toFixed(2);
+
+      // C 条件：低信息密度 -> 不显示多行 meta、不显示副标签 & 广告
+      const showMetaLines = false;
+      const showSecondaryTags = false;
+      const showAdBanner = false;
+
+      return (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            /* 固定高度，列表内部滚动，避免删除后高度缩短 */
+            height:
+              "calc(100vh - env(safe-area-inset-top) - env(safe-area-inset-bottom))",
+            minHeight:
+              "calc(100vh - env(safe-area-inset-top) - env(safe-area-inset-bottom))",
+            maxWidth: 480,
+            margin: "0 auto",
+            borderLeft: "1px solid " + theme.frameBorder,
+            borderRight: "1px solid " + theme.frameBorder,
+            backgroundColor: theme.appBg,
+            position: "relative"
+          }}
+        >
+          {/* 顶部导航 */}
+          <header
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "12px 16px",
+              backgroundColor: theme.headerBg,
+              color: theme.headerText,
+              borderBottom: "2px solid " + theme.headerBorder
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div
+                style={{
+                  width: 26,
+                  height: 26,
+                  borderRadius: 999,
+                  border: "2px solid #fff",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 16
+                }}
+              >
+                ←
+              </div>
+              <div>
+                <div
+                  style={{
+                    fontSize: 20,
+                    fontWeight: 900
+                  }}
+                >
+                  Self-Checkout
+                </div>
+                <div style={{ fontSize: 11, opacity: 0.7 }}>
+                  Please review your shopping list before paying
+                </div>
+              </div>
+            </div>
+            <div
+              style={{
+                width: 22,
+                height: 22,
+                borderRadius: 999,
+                border: "2px solid #fff",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 14
+              }}
+            >
+              ?
+            </div>
+          </header>
+
+          {/* 任务提示条 */}
+          <section
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 8,
+              padding: "8px 14px",
+              backgroundColor: theme.taskBg,
+              color: theme.taskText,
+              borderBottom: "1px solid " + theme.taskBorder,
+              fontSize: 13
+            }}
+          >
+            <span style={{ fontWeight: 900 }}>i</span>
+            <span>
+              Please{" "}
+              <span
+                style={{ fontWeight: 700, textDecoration: "underline" }}
+              >
+                delete all items marked “Expiring”
+              </span>
+              , then click “Confirm Checkout” below.
+            </span>
+          </section>
+
+          {/* C 条件：低信息密度 -> 不显示广告条 */}
+          {showAdBanner && (
+            <div style={{ padding: "10px 14px 0" }}>
+              <div
+                style={{
+                  borderRadius: 8,
+                  padding: "6px 8px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  fontSize: 12,
+                  border: "2px dashed #facc15",
+                  background: "#000",
+                  color: "#fff"
+                }}
+              >
+                <span>🎁 Member Offer: Spend ¥100 and get ¥20 off</span>
+                <span style={{ fontSize: 14, opacity: 0.7 }}>×</span>
+              </div>
+            </div>
+          )}
+
+          {/* 列表区域 —— 低信息密度布局，卡片更大，留白更多 */}
+          <main
+            style={{
+              flex: 1,
+              minHeight: 0,
+              overflowY: "auto",
+              padding: "16px 14px"
+            }}
+          >
+            {items.map((item) => (
+              <article
+                key={item.id}
+                style={{
+                  marginBottom: 16,
+                  padding: 14,
+                  backgroundColor: "#fff",
+                  borderRadius: 14,
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: 14,
+                  border: "1px solid " + theme.listCardBorder,
+                  boxShadow: theme.listCardShadow
+                }}
+              >
+                {/* 图片 */}
+                <div
+                  style={{
+                    width: 68,
+                    height: 68,
+                    borderRadius: 10,
+                    border: "2px solid #000",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: "#f9fafb",
+                    flexShrink: 0
+                  }}
+                >
+                  <span style={{ fontSize: 32 }}>{item.icon}</span>
+                </div>
+
+                {/* 文本内容 */}
+                <div
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 6
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      gap: 8
+                    }}
+                  >
+                    <h2
+                      style={{
+                        margin: 0,
+                        color: theme.nameText,
+                        fontWeight: 900,
+                        fontSize: 17,
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis"
+                      }}
+                    >
+                      {item.name}
+                    </h2>
+                    <span
+                      style={{
+                        color: theme.priceText,
+                        fontWeight: 800,
+                        fontSize: 17
+                      }}
+                    >
+                      ¥{item.price.toFixed(1)}
+                    </span>
+                  </div>
+
+                  {showMetaLines && (
+                    <div
+                      style={{
+                        fontSize: 11,
+                        color: theme.metaText,
+                        marginTop: 2
+                      }}
+                    >
+                      <div>Location: {item.shelf}</div>
+                      <div>Origin / Area: {item.origin}</div>
+                      <div>System Message: {item.expireHint}</div>
+                    </div>
+                  )}
+
+                  <div
+                    style={{
+                      marginTop: 6,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        gap: 4
+                      }}
+                    >
+                      {item.status === "expiring" && (
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            padding: "2px 10px",
+                            borderRadius: 999,
+                            fontSize: 11,
+                            backgroundColor: theme.expTagBg,
+                            border: theme.expTagBorder,
+                            color: theme.normalTagText,
+                            fontWeight: 700
+                          }}
+                        >
+                            ⚠ Expiring
+                        </span>
+                      )}
+
+                      {showSecondaryTags && item.extraTag && (
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            padding: "2px 8px",
+                            borderRadius: 999,
+                            fontSize: 11,
+                            backgroundColor: theme.normalTagBg,
+                            border: theme.normalTagBorder,
+                            color: theme.normalTagText
+                          }}
+                        >
+                          🏷 {item.extraTag}
+                        </span>
+                      )}
+
+                      {typeof item.confusingTag === "string" &&
+                        item.confusingTag.trim() !== "" && (
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              padding: "2px 8px",
+                              borderRadius: 999,
+                              fontSize: 11,
+                              backgroundColor: theme.normalTagBg,
+                              border: theme.expTagBorder,
+                              color: theme.normalTagText
+                            }}
+                          >
+                            ℹ {item.confusingTag}
+                          </span>
+                        )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(item.id)}
+                      style={{
+                        padding: "6px 12px",
+                        borderRadius: 999,
+                        fontSize: 11,
+                        fontWeight: 600,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        cursor: "pointer",
+                        backgroundColor: theme.deleteBg,
+                        color: theme.deleteText,
+                        border: theme.deleteBorder,
+                        transform: "translateZ(0)"
+                      }}
+                    >
+                      🗑 Delete
+                    </button>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </main>
+
+          {/* 底部结账按钮 */}
+          <footer
+            style={{
+              padding: "8px 14px 12px",
+              borderTop: "1px solid " + theme.frameBorder,
+              paddingBottom:
+                "calc(12px + env(safe-area-inset-bottom))"
+            }}
+          >
+            <button
+              type="button"
+              onClick={handleConfirm}
+              style={{
+                width: "100%",
+                padding: "10px 14px",
+                borderRadius: 999,
+                border: theme.confirmBorder,
+                backgroundColor: theme.confirmBg,
+                color: "#fff",
+                fontWeight: 700,
+                fontSize: 15,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                cursor: "pointer"
+              }}
+            >
+              <span>Confirm Checkout</span>
+              <span>Total ¥{totalPrice}</span>
+            </button>
+          </footer>
+
+          {/* 开始测试浮窗 */}
+          {!hasStarted && (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                backgroundColor: "rgba(15,23,42,0.55)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                zIndex: 99
+              }}
+            >
+              <div
+                style={{
+                  width: "88%",
+                  maxWidth: 360,
+                  padding: "20px",
+                  backgroundColor: "#fff",
+                  borderRadius: 18,
+                  boxShadow: "0 18px 40px rgba(0,0,0,0.4)"
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: 16,
+                    fontWeight: 800,
+                    marginBottom: 10
+                  }}
+                >
+                  Test Instructions
+                </div>
+                <div
+                  style={{
+                    fontSize: 13,
+                    color: "#4b5563",
+                    lineHeight: 1.6
+                  }}
+                >
+                  Task:
+                  <br />
+                  1. Delete all items marked “Expiring”;
+                  <br />
+                  2. Then click the “Confirm Checkout” button at the bottom.
+                  <br />
+                  <span
+                    style={{
+                      color: "#dc2626",
+                      fontWeight: 700
+                    }}
+                  >
+                    3. After completing the task, please screenshot the data and upload it to Wenjuanxing.
+                  </span>
+                </div>
+
+                <button
+                  onClick={handleStart}
+                  style={{
+                    marginTop: 16,
+                    width: "100%",
+                    padding: "10px",
+                    borderRadius: 999,
+                    backgroundColor: "#2563eb",
+                    color: "#fff",
+                    fontWeight: 700,
+                    fontSize: 14,
+                    cursor: "pointer",
+                    border: "none"
+                  }}
+                >
+                  Confirm and Start Test
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 结果白色弹窗 */}
+          {resultData && (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                backgroundColor: "rgba(0,0,0,0.45)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                zIndex: 100
+              }}
+            >
+              <div
+                style={{
+                  width: "88%",
+                  maxWidth: 380,
+                  backgroundColor: "#ffffff",
+                  borderRadius: 28,
+                  padding: 24,
+                  boxShadow: "0 20px 40px rgba(0,0,0,0.45)"
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: 20,
+                    fontWeight: 800,
+                    marginBottom: 18
+                  }}
+                >
+                  Results
+                </div>
+
+                <div
+                  style={{
+                    fontSize: 15,
+                    lineHeight: 1.8,
+                    marginBottom: 12
+                  }}
+                >
+                  <div>Completion Time: {resultData.duration} s</div>
+                  <div>Mistaken Deletions: {resultData.errorDeleteCount}</div>
+                  <div>
+                    Remaining Expiring Items: {resultData.remainingExp}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    fontSize: 15,
+                    fontWeight: 700,
+                    color: "#d60000",
+                    marginBottom: 20
+                  }}
+                >
+                  Please screenshot this data and upload it to Wenjuanxing.
+                </div>
+
+                <button
+                  onClick={() => setResultData(null)}
+                  style={{
+                    width: "100%",
+                    padding: "12px",
+                    borderRadius: 999,
+                    backgroundColor: "#2563eb",
+                    color: "#ffffff",
+                    border: "none",
+                    fontSize: 16,
+                    fontWeight: 700,
+                    cursor: "pointer"
+                  }}
+                >
+                  OK
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    /* -------------------------
+       Root：渲染 C 条件
+    ------------------------- */
+    function Root() {
+      return <App />;
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<Root />);
+  </script>
+</body>
+</html>
